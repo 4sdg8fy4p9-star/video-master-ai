@@ -29,9 +29,9 @@ jobs:
           mkdir -p /tmp/ffmpeg-package
           tar -xzf ffmpeg-ffmpeg-0.12.10.tgz -C /tmp/ffmpeg-package
           cp -R /tmp/ffmpeg-package/package/dist/esm vendor/ffmpeg/
-          npm pack @ffmpeg/core@0.12.10
+          npm pack @ffmpeg/core@0.12.6
           mkdir -p /tmp/core-package
-          tar -xzf ffmpeg-core-0.12.10.tgz -C /tmp/core-package
+          tar -xzf ffmpeg-core-0.12.6.tgz -C /tmp/core-package
           cp -R /tmp/core-package/package/dist/esm vendor/core/
           test -s vendor/core/esm/ffmpeg-core.wasm
           test -s vendor/ffmpeg/esm/worker.js
