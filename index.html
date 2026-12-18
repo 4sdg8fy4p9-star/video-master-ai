@@ -40,12 +40,22 @@ async function loadEngine(){
    const r=await fetch(origin+path,{cache:'no-store'});
    if(!r.ok)throw new Error(path+' — HTTP '+r.status);
   }
-  stage('3/4 · Запуск локального рабочего потока');
-  await Promise.race([
-   ffmpeg.load({coreURL:coreBase+'ffmpeg-core.js',wasmURL:coreBase+'ffmpeg-core.wasm',classWorkerURL:workerURL}),
-   new Promise((_,reject)=>setTimeout(()=>reject(new Error('Тайм-аут запуска FFmpeg: более 90 секунд')),90000))
-  ]);
-  loaded=true;$('bar').style.width='100%';setStatus('Видеодвижок запущен с файлов сайта.');
+  stage('3/4 · Подготовка FFmpeg для Safari');
+  // Load core and WASM as same-origin Blob URLs. This avoids Safari worker
+  // fetch/streaming quirks with large WASM files on static hosting.
+  const coreBlobURL=await fetchEngineAsset(coreBase+'ffmpeg-core.js','text/javascript','FFmpeg core',5,5);
+  const wasmBlobURL=await fetchEngineAsset(coreBase+'ffmpeg-core.wasm','application/wasm','FFmpeg WASM (около 32 МБ)',10,75);
+  stage('4/4 · Запуск рабочего потока');
+  try {
+   await Promise.race([
+    ffmpeg.load({coreURL:coreBlobURL,wasmURL:wasmBlobURL,classWorkerURL:workerURL}),
+    new Promise((_,reject)=>setTimeout(()=>reject(new Error('Тайм-аут запуска FFmpeg: более 180 секунд')),180000))
+   ]);
+  } finally {
+   URL.revokeObjectURL(coreBlobURL);
+   URL.revokeObjectURL(wasmBlobURL);
+  }
+  loaded=true;$('bar').style.width='100%';setStatus('Видеодвижок запущен.');
  }catch(e){fail('Запуск локального FFmpeg',e)}
 }
 function setStatus(s){$('status').textContent=s}
