@@ -10,7 +10,7 @@
 <section class="card"><p class="label">4. СОБРАТЬ ВИДЕО</p><button class="btn" id="exportBtn">СОЗДАТЬ MP4</button><div class="progress"><div id="bar"></div></div><div id="status" class="status">Готов к монтажу. Все выбранные файлы остаются на устройстве.</div><a id="download" class="download" hidden>Скачать готовое видео MP4</a></section>
 <div class="footer">VIDEO MASTER AI · локальная обработка · без титров и надписей</div>
 <script type="module">
-import { FFmpeg } from 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js';
+import { FFmpeg } from './vendor/ffmpeg/esm/index.js';
 
 const $=id=>document.getElementById(id);let clips=[],music=null,mode='PREMIUM',ffmpeg=null,loaded=false;const urls=[];
 const desc={PREMIUM:'Кинематографичная картинка и спокойный темп.',DYNAMIC:'Более быстрый ритм и энергичная подача.',FAMILY:'Мягкая и спокойная подача семейных кадров.'};
@@ -25,35 +25,28 @@ async function fetchEngineAsset(url,mime,label,offset,span){const controller=new
 async function loadEngine(){
  if(loaded)return;
  $('bar').style.width='0%';
- const diagnostics=[];
- const stage=(s)=>{setStatus('ДИАГНОСТИКА · '+s);diagnostics.push(s)};
- const fail=(where,e)=>{const detail=[e?.name||'Error',e?.message||String(e),e?.stack||''].filter(Boolean).join('\n');setStatus('ОШИБКА ЭТАПА: '+where+'\n'+detail+'\n\nСкопируй или пришли скриншот этого сообщения.');throw new Error(where+': '+(e?.message||String(e)))};
+ const stage=s=>setStatus('ДИАГНОСТИКА · '+s);
+ const fail=(where,e)=>{const detail=[e?.name||'Error',e?.message||String(e),e?.stack||''].filter(Boolean).join('\n');setStatus('ОШИБКА ЭТАПА: '+where+'\n'+detail);throw new Error(where+': '+(e?.message||String(e)))};
+ stage('1/4 · Создание FFmpeg');
+ ffmpeg=new FFmpeg();
+ ffmpeg.on('progress',({progress})=>{$('bar').style.width=Math.max(0,Math.min(100,progress*100))+'%'});
+ ffmpeg.on('log',({message})=>{if(message.includes('frame='))setStatus('Идёт кодирование видео…')});
+ const origin=location.origin+location.pathname.replace(/[^/]*$/,'');
+ const coreBase=origin+'vendor/core/esm/';
+ const workerURL=origin+'vendor/ffmpeg/esm/worker.js';
  try{
-  stage('1/5 · Создание FFmpeg');
-  ffmpeg=new FFmpeg();
-  ffmpeg.on('progress',({progress})=>{$('bar').style.width=Math.max(0,Math.min(100,progress*100))+'%'});
-  ffmpeg.on('log',({message})=>{if(message.includes('frame='))setStatus('Идёт кодирование видео…')});
-  const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm';
-  let coreURL,wasmURL,classWorkerURL;
-  try{
-   stage('2/5 · Загрузка файла ядра');
-   coreURL=await fetchEngineAsset(base+'/ffmpeg-core.js','text/javascript','модуль FFmpeg',0,8);
-   stage('3/5 · Загрузка WebAssembly');
-   wasmURL=await fetchEngineAsset(base+'/ffmpeg-core.wasm','application/wasm','WebAssembly FFmpeg',8,78);
-   stage('4/5 · Загрузка рабочего потока');
-   classWorkerURL=await fetchEngineAsset('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/worker.js','text/javascript','рабочий поток FFmpeg',86,8);
-   stage('5/5 · Запуск FFmpeg в Safari');
-   let timeout;
-   try{
-    await Promise.race([
-     ffmpeg.load({coreURL,wasmURL,classWorkerURL}),
-     new Promise((_,reject)=>{timeout=setTimeout(()=>{try{ffmpeg.terminate()}catch(_){};reject(new Error('Тайм-аут: Safari не завершил запуск FFmpeg за 90 секунд. Вероятно, завис запуск Worker или WebAssembly.'))},90000)})
-    ]);
-   }finally{clearTimeout(timeout)}
-   loaded=true;$('bar').style.width='100%';setStatus('Видеодвижок запущен. Теперь можно проверить создание MP4.');
-  }catch(e){fail(diagnostics[diagnostics.length-1],e)}
-  finally{[coreURL,wasmURL,classWorkerURL].forEach(u=>{if(u)URL.revokeObjectURL(u)})}
- }catch(e){throw e}
+  stage('2/4 · Проверка локальных файлов');
+  for(const path of ['vendor/core/esm/ffmpeg-core.js','vendor/core/esm/ffmpeg-core.wasm','vendor/ffmpeg/esm/worker.js']){
+   const r=await fetch(origin+path,{cache:'no-store'});
+   if(!r.ok)throw new Error(path+' — HTTP '+r.status);
+  }
+  stage('3/4 · Запуск локального рабочего потока');
+  await Promise.race([
+   ffmpeg.load({coreURL:coreBase+'ffmpeg-core.js',wasmURL:coreBase+'ffmpeg-core.wasm',classWorkerURL:workerURL}),
+   new Promise((_,reject)=>setTimeout(()=>reject(new Error('Тайм-аут запуска FFmpeg: более 90 секунд')),90000))
+  ]);
+  loaded=true;$('bar').style.width='100%';setStatus('Видеодвижок запущен с файлов сайта.');
+ }catch(e){fail('Запуск локального FFmpeg',e)}
 }
 function setStatus(s){$('status').textContent=s}
 $('exportBtn').onclick=async()=>{if(!clips.length){setStatus('Сначала добавь фото или видео.');return}const btn=$('exportBtn');btn.disabled=true;$('download').hidden=true;$('bar').style.width='0%';try{await loadEngine();let inputs=[],filters=[],parts=[],idx=0;const h=Number($('quality').value),w=Math.round(h*16/9),dur=Math.max(1,Math.min(15,Number($('photoDuration').value)||3)),speed=Number($('speed').value),tone=$('filter').value;
