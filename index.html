@@ -43,8 +43,13 @@ async function loadEngine(){
    stage('4/5 · Загрузка рабочего потока');
    classWorkerURL=await fetchEngineAsset('https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/worker.js','text/javascript','рабочий поток FFmpeg',86,8);
    stage('5/5 · Запуск FFmpeg в Safari');
-   const timeout=setTimeout(()=>{try{ffmpeg.terminate()}catch(_){}},90000);
-   try{await ffmpeg.load({coreURL,wasmURL,classWorkerURL})}finally{clearTimeout(timeout)}
+   let timeout;
+   try{
+    await Promise.race([
+     ffmpeg.load({coreURL,wasmURL,classWorkerURL}),
+     new Promise((_,reject)=>{timeout=setTimeout(()=>{try{ffmpeg.terminate()}catch(_){};reject(new Error('Тайм-аут: Safari не завершил запуск FFmpeg за 90 секунд. Вероятно, завис запуск Worker или WebAssembly.'))},90000)})
+    ]);
+   }finally{clearTimeout(timeout)}
    loaded=true;$('bar').style.width='100%';setStatus('Видеодвижок запущен. Теперь можно проверить создание MP4.');
   }catch(e){fail(diagnostics[diagnostics.length-1],e)}
   finally{[coreURL,wasmURL,classWorkerURL].forEach(u=>{if(u)URL.revokeObjectURL(u)})}
